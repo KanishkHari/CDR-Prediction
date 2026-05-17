@@ -1,0 +1,265 @@
+```{r}
+library (readr)
+library(glmnet)
+library (tidyr)
+library(tidyverse)
+```
+
+```{r}
+#| label: Infiling the Data 
+data<-readr::read_csv("Final_Data_PPE_v2.csv")
+```
+
+```{r}
+#| label: Col Names
+nrow(data)
+ncol(data)
+colnames(data)
+```
+
+```{r}
+#| label: renaming the varaibles
+data <- data |>
+  rename(
+    Rrup = 'Rrup (km)',
+    RJB = 'Rjb (km)',
+    Duration = '5-95% Duration (sec)',
+    Vs30 = 'Vs30 (m/sec)',
+    Strike_Degree = 'Strike (deg)',
+    Dip_degree = 'Dip (deg)',
+    Rake_Degree = 'Rake Angle (deg)',
+    Dhyp = 'Dhyp (km)',
+    Ztor = 'Ztor (km)',
+    W = 'W (km)',
+    L = 'L (km)',
+    A = 'A (km)',
+    HypD = 'HypD (km)',
+    Z2.5 = 'Z2.5 (km)'
+  )
+```
+
+```{r}
+#| label: Data Wrangling
+data$`FW/HW Indicator` <- ifelse(data$`FW/HW Indicator` == -999, 1, 0)
+data$SJ <- ifelse(data$Region == 10, 1, 0)
+data[is.na(data)] <- 0
+data$mu_50 <- data$Rot50CDR/data$delta_y
+data$mu_100 <- data$Rot100CDR/data$delta_y
+```
+
+```{r}
+#| label: Setting up the LN for the EDP
+data<-data |>
+  mutate(
+    Collapse = Rot50CDR/delta_y > 4 & Rot100CDR/delta_y >4 ,
+    log_Rot50CDR=log(Rot50CDR),
+    log_Rot100CDR=log(Rot100CDR)
+    )
+
+summary_collapse_non_collapse <- data |>
+  group_by(Region) |>
+    summarise(
+      collapse = sum(Collapse==1),
+      non_collapse= sum(Collapse==0)
+    )
+```
+
+```{R}
+collapse_50 <- filter(data, mu_50 > 4)
+collapse_100 <- filter(data, mu_100 > 4)
+non_collapse_50 <- filter(data, mu_50 <= 4)
+non_collapse_100 <- filter(data, mu_100 <= 4)
+noncollapse <- bind_rows(non_collapse_50, non_collapse_100)
+collapse <- bind_rows(collapse_50, collapse_100)
+```
+
+```{R}
+#| label: relationship between rupture distance and ln of CDR50 of collapsing bridges
+ggplot(BridgeA_collapse, aes(x=Rrup, y = log_Rot50CDR)) + 
+  geom_point() + 
+  labs(x = "Rupture Distance (km)",
+       y = "Natural log of Rot50CDR",
+       title = "Rupture distance (km) vs natural log of Median Column-Drift Ratio of collapsing bridges") +
+  theme_minimal()
+```
+
+```{r}
+#| label: relationship between rupture distance and ln of CDR50 of noncollapsing bridges
+ggplot(BridgeA_non_collapse, aes(x=Rrup, y = log_Rot50CDR)) + 
+  geom_point() + 
+  labs(x = "Rupture Distance (km)",
+       y = "Natural log of Rot50CDR",
+       title = "Rupture distance vs ln of Median Column-Drift Ratio of non-collapse bridges") +
+  theme_minimal()
+```
+
+```{r}
+# Standardize the predictors
+standardize <- function(x) {
+  (x - mean(x)) / sd(x)
+}
+
+# Apply standardization to the relevant columns
+noncollapse <- noncollapse %>%
+  mutate(
+    Rrup = standardize(Rrup),
+    RJB = standardize(RJB),
+    Vs30 = standardize(Vs30),
+    Strike_Degree = standardize(Strike_Degree),
+    Dip_degree = standardize(Dip_degree),
+    Rake_Degree = standardize(Rake_Degree),
+    Dhyp = standardize(Dhyp),
+    Ztor = standardize(Ztor),
+    W = standardize(W),
+    L = standardize(L),
+    A = standardize(A),
+    HypD = standardize(HypD),
+    Z2.5 = standardize(Z2.5),
+    # Add other predictors if needed
+  )
+```
+
+```{r}
+library(Matrix)
+```
+
+```{r}
+set.seed(123)  # Set seed for reproducibility
+
+# Determine the split ratio (e.g., 80% training and 20% testing)
+split_ratio <- 0.8
+
+# Sample indices for training data
+train_indices <- sample(seq_len(nrow(noncollapse)), size = split_ratio * nrow(noncollapse))
+
+# Create training and testing datasets
+train_noncollapse <- noncollapse[train_indices, ]
+test_noncollapse <- noncollapse[-train_indices, ]
+
+```
+
+```{r}
+#| label: Linear Mixed Effects Model 
+library (Matrix)
+library(lme4)
+model_y1 <- glmer(log_Rot50CDR ~ Rrup + (1 |SJ), data = collapse_50)
+plot(model_y1)
+```
+
+```{r}
+library(lme4)
+
+
+
+# Using glmer() with family = gaussian for continuous response
+model_glmer <- glmer(log_Rot50CDR ~ Rrup + RJB + Vs30 + Strike_Degree +
+                     Dip_degree + Rake_Degree + Dhyp + Ztor + W + L +
+                     A + HypD + Rx + Z2.5 + A1100 + delta_y + Ry +
+                     Ductility + Magnitude + Period + (1 | SJ), 
+                     data = train_noncollapse)
+AIC(model_glmer)
+
+plot(model_glmer)
+```
+
+```{r}
+library(lme4)
+
+# Fit a model with quadratic terms
+model_nonlinear <- lmer(log_Rot50CDR ~ Rrup + I(Rrup^2) + RJB + Vs30 + Strike_Degree +
+                         Dip_degree + Rake_Degree + Dhyp + Ztor + W + L +
+                         A + HypD + Rx + Z2.5 + A1100 + delta_y + Ry +
+                         Ductility + Magnitude + Period + (1 | SJ), 
+                         data = noncollapse)
+ AIC(model_nonlinear)
+
+plot(model_nonlinear)
+```
+
+```{r}
+install.packages("mgcv")
+library(mgcv)
+
+```
+
+```{r}
+# Example of standardizing predictors (if needed)
+standardize <- function(x) {
+  (x - mean(x)) / sd(x)
+}
+
+noncollapse_standardized <- noncollapse_train %>%
+  mutate(
+    Rrup = standardize(Rrup),
+    RJB = standardize(RJB),
+    Vs30 = standardize(Vs30),
+    Strike_Degree = standardize(Strike_Degree),
+    Dip_degree = standardize(Dip_degree),
+    Rake_Degree = standardize(Rake_Degree),
+    Dhyp = standardize(Dhyp),
+    Ztor = standardize(Ztor),
+    W = standardize(W),
+    L = standardize(L),
+    A = standardize(A),
+    HypD = standardize(HypD),
+    Z2.5 = standardize(Z2.5)
+  )
+
+```
+
+```{r}
+# Check the number of unique values for each predictor
+sapply(noncollapse_standardized[, c("Rrup", "RJB", "Vs30", "Strike_Degree", 
+                                      "Dip_degree", "Rake_Degree", "Dhyp", "Ztor", 
+                                      "W", "L", "A", "HypD", "Z2.5", "delta_y", 
+                                      "Ry", "Ductility", "Magnitude", "Period", "SJ")], 
+       function(x) length(unique(x)))
+
+```
+
+```{r}
+library(mgcv)
+library(glmnet)
+
+View(noncollapse_train)
+colnames(noncollapse_train)
+```
+
+```{r}
+
+gam_model <- gam(log_Rot50CDR~ s(Magnitude) + s(RJB) + s(Magnitude) + s(Rrup) + s(Dhyp) + s(Vs30)+s(Ductility) + s(Ztor) + s(Ry)
+                 ,  data = noncollapse_train)
+summary(gam_model)
+
+```
+
+```{r}
+X <- model.matrix(gam_model)
+y <- noncollapse_train$log_Rot50CDR
+
+X_train <- model.matrix(gam_model, noncollapse_train)
+y_train <- noncollapse_train$log_Rot50CDR
+X_test <- model.matrix(gam_model, noncollapse_test)
+y_test <- noncollapse_test$log_Rot50CDR
+
+
+```
+
+```{r}
+lasso_model <- cv.glmnet(X_train, y_train, alpha = 1)
+
+```
+
+```{r}
+predictions <- predict(lasso_model, newx = X_test, s = "lambda.min")
+
+```
+
+```{r}
+mse <- mean((predictions - y_test)^2)
+r_squared <- 1 - sum((predictions - y_test)^2) / sum((y_test - mean(y_test))^2)
+
+cat("Mean Squared Error:", mse, "\n")
+cat("R-squared:", r_squared, "\n")
+
+```

@@ -1,0 +1,52 @@
+---
+title: "lmer"
+format: html
+editor: visual
+---
+
+```{r}
+library(tidyverse)
+library(nlme)
+library(caret)
+library(glmmLasso)
+```
+
+## Fitting lmer
+
+### Median CDR
+
+```{r}
+set.seed(12)
+
+lmer_fit <- nlme::lme(formula_fix_50, random = ~1 | SJ, data = train_non_collapse_50)
+
+summary(lmer_fit)
+```
+
+```{r}
+anova(lmer_fit)
+```
+
+```{r}
+#five-fold cross-validation
+train.control.CV5 <- trainControl(method = "cv",
+                                  number = 50)
+#range of Lambdas to check
+Lambda.Range = 10^seq(-3, 3, length=100)
+ 
+
+#Run our LASSO model, testing all possible interactions.
+Lasso <- train(formula_50,
+               data = train_non_collapse_50,
+               method = "glmnet", metric="RMSE",
+               trControl = train.control.CV5,
+               lambda = Lambda.Range,
+               preProcess=c("center", "scale"),
+               tuneGrid = expand.grid(alpha = 1, lambda = Lambda.Range)) #alpha = 1 means LASSO
+```
+
+```{r}
+tibble(lambda = Lasso$results$lambda,
+       RMSE = Lasso$results$RMSE,
+       R2=Lasso$results$Rsquared)
+```

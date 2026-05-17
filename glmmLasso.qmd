@@ -1,0 +1,59 @@
+---
+title: "GLMM with LASSO"
+format: html
+editor: visual
+---
+
+```{r}
+library(glmmLasso)
+
+set.seed(12)
+```
+
+## Fitting glmmLasso
+
+Formulas defined in data_setup.qmd
+
+### Median CDR
+
+```{r}
+train_non_collapse_50$SJ <- factor(train_non_collapse_50$SJ)
+```
+
+```{r}
+glmmLasso_fit50 <- glmmLasso(formula_fix_50, 
+                             rnd = list(SJ = ~1), 
+                             data = train_non_collapse_50, 
+                             lambda = 1)
+```
+
+```{r}
+summary(glmmLasso_fit50)
+```
+
+```{r}
+glmmLasso_fit50$aic
+glmmLasso_fit50$bic
+```
+
+### Maximum CDR
+
+```{r}
+train_non_collapse_100$SJ <- factor(train_non_collapse_100$SJ)
+```
+
+```{r}
+glmmLasso_fit100 <- glmmLasso(formula_fix_100, 
+                              rnd = list(SJ = ~1), 
+                              data = train_non_collapse_100, 
+                              lambda = 1)
+```
+
+```{r}
+summary(glmmLasso_fit100)
+```
+
+```{r}
+glmmLasso_fit100$aic
+glmmLasso_fit100$bic
+```

@@ -1,0 +1,163 @@
+---
+title: "glmnet"
+format: html
+editor: visual
+---
+
+```{r}
+library(glmnet)
+
+set.seed(12)
+```
+
+## Dictionary
+
+-   formula_fix_50, formula_50, formula_fix_100, formula_100
+
+    -   defined in data_setup.qmd
+
+    -   fix indicates no random effect intercept
+
+    -   responses are natural log of the median (50) or maximum (100) CDR
+
+-   train_non_collapse_50, training_non_collapse_100
+
+    -   training data frame for cases calculated to be non-collapse based on median (50) or maximum (100) CDR
+
+## Fitting glmnet with model.matrix predictors
+
+### Median CDR
+
+```{r}
+X <- model.matrix(formula_50, 
+                  data = train_non_collapse_50)
+Y <- train_non_collapse_50$ln50CDR
+
+glmnet_fit50 <- cv.glmnet(X, Y)
+print(glmnet_fit50)
+plot(glmnet_fit50)
+coef(glmnet_fit50, 
+     s = 'lambda.1se')
+```
+
+```{r}
+X_test <- model.matrix(formula_50, 
+                       data = test_non_collapse_50)
+Y_test <- test_non_collapse_50$ln50CDR
+
+assess.glmnet(glmnet_fit50, 
+              newx = X_test, 
+              newy = Y_test)
+```
+
+### Maximum CDRs
+
+```{r}
+X <- model.matrix(formula_100, 
+                  data = train_non_collapse_100)
+Y <- train_non_collapse_100$ln100CDR
+
+glmnet_fit100 <- cv.glmnet(X, Y)
+print(glmnet_fit100)
+plot(glmnet_fit100)
+coef(glmnet_fit100, 
+     s = 'lambda.1se')
+```
+
+```{r}
+X_test <- model.matrix(formula_100, 
+                       data = test_non_collapse_100)
+Y_test <- test_non_collapse_100$ln100CDR
+
+assess.glmnet(glmnet_fit100, 
+              newx = X_test, 
+              newy = Y_test)
+```
+
+## Fitting glmnet on just the data
+
+### Median CDR
+
+```{r}
+X <- as.matrix(train_non_collapse_50[, x])
+Y <- train_non_collapse_50$ln50CDR
+
+glmnet_fit50 <- cv.glmnet(X, Y)
+print(glmnet_fit50)
+plot(glmnet_fit50)
+coef(glmnet_fit50, s = 'lambda.1se')
+```
+
+```{r}
+X_test <- as.matrix(test_non_collapse_50[, x])
+Y_test <- test_non_collapse_50$ln50CDR
+
+assess.glmnet(glmnet_fit50, 
+              newx = X_test, 
+              newy = Y_test)
+```
+
+### Maximum CDR
+
+```{r}
+X <- as.matrix(train_non_collapse_100[, x])
+Y <- train_non_collapse_100$ln100CDR
+
+glmnet_fit100 <- cv.glmnet(X, Y)
+print(glmnet_fit100)
+plot(glmnet_fit100)
+coef(glmnet_fit100, 
+     s = 'lambda.1se')
+```
+
+```{r}
+X_test <- as.matrix(test_non_collapse_100[, x])
+Y_test <- test_non_collapse_100$ln100CDR
+
+assess.glmnet(glmnet_fit100, 
+              newx = X_test, 
+              newy = Y_test)
+```
+
+## Testing if orders affects which variables are zeroed out
+
+### Formula Order
+
+```{r}
+formula_random_test_100 <- ln100CDR ~ Magnitude + Rrup + Vs30 + Strike + Dip + Rake + 
+    Mechanism + Dhyp + Ztor + W + L + A + HypD + Rx + Fhw + RJB + Z25 + 
+    A1100 + delta_y + Ry + Ductility + Period + Vyw + (1 | SJ)
+```
+
+```{r}
+X <- model.matrix(formula_random_test_100, 
+                  data = train_non_collapse_100)
+Y <- train_non_collapse_100$ln100CDR
+
+glmnet_fit100 <- cv.glmnet(X, Y)
+print(glmnet_fit100)
+coef(glmnet_fit100, 
+     s = 'lambda.1se')
+```
+
+Model still returns that RJB is significant and Rrup is not.
+
+### Data frame order
+
+```{r}
+#Moves RJB column to the end of the dataframe
+training_experiment <- train_non_collapse_100 |>
+  select(, -RJB) |>
+  mutate(, 'RJB' = train_non_collapse_100$RJB)
+```
+
+```{r}
+X <- model.matrix(formula_random_test_100, 
+                  data = training_experiment)
+Y <- training_experiment$ln100CDR
+
+glmnet_fit100 <- cv.glmnet(X, Y)
+print(glmnet_fit100)
+coef(glmnet_fit100, 
+     s = 'lambda.1se')
+```

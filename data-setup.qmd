@@ -1,0 +1,117 @@
+---
+title: "Data Set-Up"
+format: html
+editor: visual
+---
+
+```{r}
+library(tidyverse)
+```
+
+### Reading in dataframe
+
+```{r}
+Bridge_A <- read_csv("Final_Data_PPE_v2.csv", 
+                       col_types = cols(Mechanism...8 = col_skip()))
+Bridge_A <- rename(Bridge_A,
+         Mechanism = Mechanism...16,
+         Rrup = 'Rrup (km)',
+         RJB = 'Rjb (km)',
+         Duration = '5-95% Duration (sec)',
+         Vs30 = 'Vs30 (m/sec)',
+         Strike = 'Strike (deg)',
+         Dip = 'Dip (deg)',
+         Rake = 'Rake Angle (deg)',
+         Dhyp = 'Dhyp (km)',
+         Ztor = 'Ztor (km)',
+         W = 'W (km)',
+         L = 'L (km)',
+         A = 'A (km)',
+         HypD = 'HypD (km)',
+         Fhw = `FW/HW Indicator`,
+         Z25 = 'Z2.5 (km)',
+         Vyw = `Vy/W`)
+
+#fixing empty slots
+Bridge_A$Fhw <- ifelse(Bridge_A$Fhw == -999, 1, 0)
+Bridge_A$SJ <- ifelse(Bridge_A$Region == 10, 1, 0)
+Bridge_A[is.na(Bridge_A)] <- 0
+
+#creating lnCDR columns
+Bridge_A$ln50CDR <- log(Bridge_A$Rot50CDR)
+Bridge_A$ln100CDR <- log(Bridge_A$Rot100CDR)
+```
+
+### Dividing into collapse/non-collapse dataframes by ductility demand
+
+```{r}
+#collapse_50 is a subset of collapse_100
+#non_collapse_100 is a subset of non_collapse_50
+collapse_50 <- filter(Bridge_A, Bridge_A$Rot50CDR/Bridge_A$delta_y > 4)
+collapse_100 <- filter(Bridge_A, Bridge_A$Rot100CDR/Bridge_A$delta_y > 4)
+non_collapse_50 <- filter(Bridge_A, Bridge_A$Rot50CDR/Bridge_A$delta_y <= 4)
+non_collapse_100 <- filter(Bridge_A, Bridge_A$Rot100CDR/Bridge_A$delta_y <= 4)
+```
+
+### Specifying predictors and responses
+
+```{r}
+#predictors
+x <-c('Magnitude', 'RJB', 'Rrup', 'Vs30', 'Strike', 'Dip', 'Rake', 'Mechanism', 'Dhyp', 'Ztor', 'W', 'L', 'A', 'HypD', 'Rx', 'Fhw', 'Z25', 'A1100', 'delta_y', 'Ry', 'Ductility', 'Period', 'Vyw', 'SJ')
+
+#responses
+y <- c('Rot50CDR', 'Rot100CDR', 'ln50CDR', 'ln100CDR')
+```
+
+### Splitting Non-Collapse according to median CDR into train and test sets
+
+```{r}
+set.seed(132)
+shuffle_index <- sample(1:nrow(non_collapse_50), size = floor(0.8 * nrow(non_collapse_50)), replace = FALSE)
+
+train_non_collapse_50 <- non_collapse_50[shuffle_index, x] |>
+  dplyr::select(-'SJ') |>
+  scale() |>
+  data.frame() |>
+  mutate(non_collapse_50[shuffle_index, c('SJ', y[c(1, 3)])])
+
+test_non_collapse_50 <- non_collapse_50[-shuffle_index, x] |>
+  dplyr::select(-'SJ') |>
+  scale() |>
+  data.frame() |>
+  mutate(non_collapse_50[-shuffle_index, c('SJ', y[c(1, 3)])])
+```
+
+### Splitting Non-Collapse according to Maximum CDR into train and test sets
+
+```{r}
+shuffle_index <- sample(1:nrow(non_collapse_100), size = floor(0.8 * nrow(non_collapse_100)), replace = FALSE)
+
+train_non_collapse_100 <- non_collapse_100[shuffle_index, x] |>
+  dplyr::select(-'SJ') |>
+  scale() |>
+  data.frame() |>
+  mutate(non_collapse_100[shuffle_index, c('SJ', y[c(2,4)])])
+
+test_non_collapse_100 <- non_collapse_100[-shuffle_index, x] |>
+  dplyr::select(-'SJ') |>
+  scale() |>
+  data.frame() |>
+  mutate(non_collapse_100[-shuffle_index, c('SJ', y[c(2,4)])])
+```
+
+### Establishing formula
+
+```{r}
+#without random effect, median cdr
+formula_fix_50 <- formula(paste0(y[3], " ~ ", paste(x[1:length(x)-1], collapse = " + ")))
+#with random effect, median cdr
+formula_50 <- update.formula(formula_fix_50, ~ . + (1 | SJ))
+
+#without random effect, maximum cdr
+formula_fix_100 <- formula(paste0(y[4], " ~ ", paste(x[1:length(x)-1], collapse = " + ")))
+#with random effect, maximum cdr
+formula_100 <- update.formula(formula_fix_100, ~ . + (1 | SJ))
+```
+
+### 

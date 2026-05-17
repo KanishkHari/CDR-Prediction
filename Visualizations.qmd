@@ -1,0 +1,133 @@
+---
+title: "Modeling (draft)"
+format: html
+author: Marvin
+editor: visual
+---
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(readr)
+library(ggplot2)
+library(dplyr)
+library(reticulate)
+
+```
+
+```{r}
+Bridge_A <- readr::read_csv(here::here("Final_Data_PPE_v2.csv"))
+```
+
+```{r}
+Bridge_A <- Bridge_A %>%
+  rename(
+    Rrup = 'Rrup (km)',
+    RJB = 'Rjb (km)',
+    Duration = '5-95% Duration (sec)',
+    Vs30 = 'Vs30 (m/sec)',
+    Strike_Degree = 'Strike (deg)',
+    Dip_degree = 'Dip (deg)',
+    Rake_Degree = 'Rake Angle (deg)',
+    Dhyp = 'Dhyp (km)',
+    Ztor = 'Ztor (km)',
+    W = 'W (km)',
+    L = 'L (km)',
+    A = 'A (km)',
+    HypD = 'HypD (km)',
+    Z2.5 = 'Z2.5 (km)'
+  )
+transfer_to_py = r_to_py(Bridge_A)
+```
+
+```{r}
+unique(Bridge_A$Region)
+```
+
+```{r}
+collapse <- filter(Bridge_A, Rot50CDR / delta_y > 4 &  Rot100CDR / delta_y > 4 )
+non_collapse <- anti_join(Bridge_A, collapse)
+```
+
+```{r}
+
+#Count plots of the number of collapse and non-collapse cases
+ggplot(Bridge_A, aes(x=Rot50CDR / delta_y > 4 &  Rot100CDR / delta_y > 4, fill =Rot50CDR / delta_y > 4 &  Rot100CDR / delta_y > 4)) + 
+  geom_bar() + 
+  scale_fill_manual(values = c("orange", "purple")) +
+  labs(
+    x= NULL,
+    fill = "Collapse Case"
+  ) + 
+  scale_x_discrete(labels = c("Non-Collapse", "Collapse"))
+
+
+```
+
+```{r}
+ggplot(Bridge_A, aes(x = factor(Region))) +
+  labs(
+    x = "Region Code"
+  ) +
+  geom_bar(fill = "purple")
+```
+
+```{r}
+ggplot(non_collapse, aes(x = Magnitude, y = Rot50CDR)) +
+  geom_point() +
+  labs(x = "Magnitude", y = "Rot50CDR")
+```
+
+```{r}
+regions = c("California","Alaska","Iran","Montenegro","Turkey","New Zealand","Italy","Japan","Greece","USSR")
+
+region_grouped = Bridge_A %>% group_by(Region) %>% summarize(avg_Rot100CDR = mean(Rot100CDR, na.rm=TRUE), avg_Rot50CDR = mean(Rot50CDR, na.rm=TRUE), avg_Magnitude = mean(Magnitude, na.rm=TRUE))
+
+terms = c("avg_Rot100CDR","avg_Rot50CDR","avg_Magnitude")
+for (term in terms){
+    region_grouped <- region_grouped %>%
+    mutate(
+      Region = reorder(Region, !!sym(term))  
+    )
+    p <- ggplot(region_grouped, aes(x = factor(Region), y = !!sym(term))) +
+    geom_bar(stat = "identity", fill = "skyblue") +
+    labs(x = "Region", y = term) +
+    scale_x_discrete(labels = regions) +
+    theme_minimal()
+    print(p)
+      
+}
+```
+
+Maybe I can get the python here to work
+
+```{python}
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+import plotly
+```
+
+```{python}
+parameters = [" Rrup (km)"," Rjb (km)"," Magnitude","Rx","Dhyp (km)"," Vs30 (m/sec)","Ztor (km)"]
+px.scatter(Bridge_A[Bridge_A["Rrup"]<85],x="Rrup",y=" Magnitude",color=" Mechanism",hover_name=" Mechanism",hover_data=parameters)
+```
+
+```{python}
+import rpy2.robjects as robjects
+from rpy2.robjects import pandas2ri
+
+# Enable the automatic conversion of R objects to pandas data frames
+pandas2ri.activate()
+
+# Import the R data frame
+r_df = robjects.globalenv['transfer_to_py']
+
+# Convert to a pandas data frame
+Bridge_A = pandas2ri.ri2py(r_df)
+
+
+```

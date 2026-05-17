@@ -1,0 +1,222 @@
+---
+title: "Exploratory Data Analysis (EDA)"
+format: html
+author: Kanishk
+editor: visual
+---
+
+## Exploratory Data Analysis (EDA)
+
+```{r}
+#| label: importing libraries
+library(tidyverse)
+library(readr)
+
+ppe_final <- readr::read_csv("Final_Data_PPE_v2.csv")
+```
+
+```{r}
+#| label: looking at the variables in depth
+ppe_final |>
+  glimpse()
+```
+
+```{r}
+#| label: Graphical Summary of earthquake
+ggplot(data = ppe_final,
+       mapping = aes(x = Mechanism...8)) +
+  geom_bar() +
+  labs(x = "Mechanism",
+       y = "Number of Earthquakes")
+
+```
+
+-   Normal oblique = 4
+
+-   strike slip = 0
+
+-   reverse oblique = 3
+
+-   reverse = 2
+
+-   normal = 1
+
+```{r}
+#| label: making new variables for dutility demand
+
+ppe_final <- ppe_final |>
+  mutate(
+    ductility_demand_50 = Rot50CDR/delta_y,
+    ductility_demand_100 = Rot100CDR/delta_y
+  )
+
+```
+
+```{r}
+#| label: renaming variables
+
+ppe_final <- ppe_final |>
+  rename(
+    Rjb_km = 'Rjb (km)',
+    Rrup_km = "Rrup (km)",
+    Vs30_m_sec = 'Vs30 (m/sec)',
+    Strike_deg = 'Strike (deg)',
+    Dip_deg = 'Dip (deg)',
+    Rake_Angle_deg = 'Rake Angle (deg)',
+    Dhyp_km = "Dhyp (km)",
+    Ztor_km = "Ztor (km)",
+    W_km = 'W (km)',
+    L_km = 'L (km)',
+    A_km = 'A (km)',
+    HypD_km = "HypD (km)",
+    FW_HW_indicator = "FW/HW Indicator",
+    Z2.5_km = 'Z2.5 (km)'
+  )
+```
+
+```{r}
+#| label: determinining collapse and non-collapse cases for RotCDR50
+
+ppe_final <- ppe_final |>
+  mutate(
+    outcome_50 = if_else (
+      ductility_demand_50 > 4,
+      "Collapse",
+      "Non-collapse"
+    )
+  )
+
+```
+
+```{r}
+#| label: determining collapse and non-collapse cases for RotCDR100
+
+ppe_final <- ppe_final |>
+  mutate(
+    outcome_100 = if_else(
+      ductility_demand_100 > 4,
+      "Collapse",
+      "Non-collapse"
+    )
+  )
+
+```
+
+```{r}
+#| label: grouping by region
+
+ ppe_final |>
+  group_by(Region) |>
+  count()
+
+```
+
+```{r}
+#| label: graph (taken from Marvin)
+
+ggplot(ppe_final, aes(x = factor(Region))) +
+  labs(
+    x = "Region Code"
+  ) +
+  geom_bar(fill = "seagreen")
+```
+
+```{r}
+#| label: counting plots of collapse and non-collapse (taken from Marvin)
+ggplot(ppe_final, aes(x= ductility_demand_50 > 4 & ductility_demand_100 > 4, fill =ductility_demand_50 > 4 &  ductility_demand_100 > 4)) + 
+  geom_bar() + 
+  scale_fill_manual(values = c("red", "black")) +
+  labs(
+    x= NULL,
+    fill = "Collapse Case"
+  ) + 
+  scale_x_discrete(labels = c("Non-Collapse", "Collapse"))
+```
+
+```{r}
+#| label: plotting region code and number of earthquakes (taken from Marvin)
+ggplot(ppe_final, aes(x = factor(Region))) +
+  labs(
+    x = "Region Code",
+    y = "Number of Earthquakes"
+  ) +
+  geom_bar(fill = "purple")
+```
+
+```{r}
+#| label: code to distinguish collapse and non-collapse (taken from Marvin)
+collapse <- filter(ppe_final, Rot50CDR / delta_y > 4 &  Rot100CDR / delta_y > 4 )
+non_collapse <- anti_join(ppe_final, collapse)
+```
+
+```{r}
+#| label: plotting magnitude by Rot50CDR (taken from Marvin)
+ggplot(non_collapse, aes(x = Magnitude, y = Rot50CDR)) +
+  geom_point() +
+  labs(x = "Magnitude", y = "Rot50CDR", title = "Magnitude of earthquakes vs. Median Column-Drift Ratio")
+```
+
+```{r}
+#| label: plotting Rot100CDr by magnitude (taken from Marvin)
+
+ggplot(non_collapse, aes(x = Magnitude, y = Rot100CDR)) +
+  geom_point() +
+  labs(x = "Magnitude", y = "Rot100CDR")
+
+```
+
+```{r}
+#| label: average Rot50CDR, Rot100CDR, and magnitude by region (taken from Marvin)
+regions = c("California","Alaska","Iran","Montenegro","Turkey","New Zealand","Italy","Japan","Greece","USSR")
+
+region_grouped = ppe_final %>% group_by(Region) %>% summarize(avg_Rot100CDR = mean(Rot100CDR, na.rm=TRUE), avg_Rot50CDR = mean(Rot50CDR, na.rm=TRUE), avg_Magnitude = mean(Magnitude, na.rm=TRUE))
+
+terms = c("avg_Rot100CDR","avg_Rot50CDR","avg_Magnitude")
+for (term in terms){
+    region_grouped <- region_grouped %>%
+    mutate(
+      Region = reorder(Region, !!sym(term))  
+    )
+    p <- ggplot(region_grouped, aes(x = factor(Region), y = !!sym(term))) +
+    geom_bar(stat = "identity", fill = "limegreen") +
+    labs(x = "Region", y = term, title = "Relationship between Region and Average Magnitude") +
+    scale_x_discrete(labels = regions) +
+    theme_minimal()
+    print(p)
+      
+}
+```
+
+```{r}
+#| label: taking natural log of CDR
+
+ppe_final <- ppe_final |>
+  mutate(
+    log_Rot50CDR = log(Rot50CDR),
+    log_Rot100CDR = log(Rot100CDR)
+  )
+
+```
+
+```{r}
+#| label: relationship between rupture distance and ln of CDR50
+
+ggplot(ppe_final, aes(x=Rrup_km, y = log_Rot50CDR)) + 
+  geom_point() + 
+  labs(x = "Rupture Distance (km)",
+       y = "Natural log of Rot50CDR",
+       title = "Rupture distance (km) vs natural log of Median Column-Drift Ratio") +
+  theme_minimal()
+
+```
+
+```{r}
+#| label: relationship between rupture distance and ln of CDR100
+
+ggplot(ppe_final, aes(x=Rrup_km, y = log_Rot100CDR)) + 
+  geom_point() + 
+  labs(x = "Rupture Distance (km)",
+       y = "Natural log of Rot100CDR",
+       title = "Rupture distance (km) vs. natural log of Maximum Column Drift Ratio") +
+  theme_minimal()
+```
